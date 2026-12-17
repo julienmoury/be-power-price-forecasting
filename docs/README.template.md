@@ -9,11 +9,7 @@ checked that I get the same results as the paper, and then ran it, unchanged, on
 years that followed, to see whether it still holds on today's market.
 
 **[Live page](https://dkx1i5wqs8b2p.cloudfront.net/)**: the forecasts of every day since 1 October 2026, against
-the realised prices, updated every evening. The forecasts are also served by an API on AWS
-(`GET /health`, `POST /forecast`, `GET /forecasts`; [schema](docs/openapi.json)), private to
-keep the costs under control: it answers signed requests of allowed AWS users only
-([docs/aws.md](docs/aws.md#calling-the-api)). Anyone can run the same service locally from
-the Docker image of this repository.
+the realised prices, updated every evening.
 
 ## In short
 
@@ -25,9 +21,9 @@ the Docker image of this repository.
 - **The neural network is no longer better.** It was clearly better in 2015–2016; on
   2017–2026 the two models are statistically tied ({{phase_b/dnn/accuracy/DNN Ens./MAE}} vs
   {{phase_b/accuracy/MAE LEAR ens.}} EUR/MWh).
-- **A tuned LightGBM does not beat them.** Beyond the paper, I tuned a gradient-boosting
-  challenger on 2015–2016 and tracked the {{phase_b/lgbm/tuning/configurations|d}} trials
-  with MLflow. On 2017–2026 it beats the naive forecast but makes more error than both
+- **A tuned LightGBM does not beat them.** Beyond the paper, I tested a gradient-boosting
+  challenger, with {{phase_b/lgbm/tuning/configurations|d}} settings tried on 2015–2016 only.
+  On 2017–2026 it beats the naive forecast but makes more error than both
   models of the paper ({{phase_b/lgbm/accuracy/MAE}} EUR/MWh).
 - **Hourly forecasts have a floor.** Since October 2025 the market sets 96 quarter-hour
   prices a day; even a perfect hourly forecast would miss them by
@@ -45,8 +41,9 @@ the Docker image of this repository.
 - **DNN**: the paper's four small neural networks, with the settings published by the
   authors, retrained every day and averaged.
 
-To compare two models I use the error in EUR/MWh (MAE) and the Giacomini-White test, which
-tells whether one model is really better or just lucky on this sample.
+To compare two models I use the average error in EUR/MWh (MAE) and a statistical test
+(Giacomini-White, "GW" below) that tells whether one model is really better or just lucky
+on this sample.
 
 ## What I did
 
@@ -57,14 +54,17 @@ tells whether one model is really better or just lucky on this sample.
 3. **Extended it to today** with ENTSO-E data, from 2017 to September 2026: the 2022
    crisis, negative prices ({{phase_b/accuracy/negative hours %|.1f}} % of hours) and the switch to
    quarter-hours. Nothing was re-tuned.
-4. **Made it run on its own.** Since 1 October 2026, the day after the backtest ends, a
-   scheduled task on AWS (ECS Fargate) downloads the new data every evening, retrains the
-   models, forecasts the next day and updates the live page (S3 and CloudFront). The errors
-   since 1 October are computed in SQL (DuckDB). The infrastructure is in Terraform and
-   deployed by GitHub Actions ([docs/aws.md](docs/aws.md)). A small API (FastAPI, in Docker,
-   on AWS Lambda) serves the forecasts to my
-   [storage project](https://github.com/julienmoury/be-storage-dispatch), which computes what
-   they are worth to a battery.
+4. **Made it run on its own.** Since 1 October 2026, the day after the backtest ends, the
+   new data are downloaded every evening, the models are retrained, the next day is
+   forecast and the live page is updated (see [Deployment](#deployment)).
+
+## How I built it
+
+I built this project end to end with Claude Code, an AI coding assistant, which wrote all
+of the code, including the cloud deployment. My role was to direct the work: choosing the
+question and the reference study, deciding each step, checking every result against the
+paper's code and published forecasts, and reading the results critically. Running the forecast every day is also how I found its main limit: one of the
+paper's inputs is published after the auction (see [Limits](#limits)).
 
 ## Results
 
@@ -175,6 +175,20 @@ into a forecast usable today, I would:
 
 Each new model would be compared with the LEAR ensemble on the same days, with the same
 test.
+
+## Deployment
+
+Since 1 October 2026, a scheduled task on AWS (ECS Fargate) downloads the new data every
+evening, retrains the models, forecasts the next day and updates the live page (S3 and
+CloudFront). The errors since 1 October are computed in SQL (DuckDB). The infrastructure is
+in Terraform and deployed by GitHub Actions ([docs/aws.md](docs/aws.md)).
+
+A small API (FastAPI, in Docker, on AWS Lambda) serves the forecasts (`GET /health`,
+`POST /forecast`, `GET /forecasts`; [schema](docs/openapi.json)) to my
+[storage project](https://github.com/julienmoury/be-storage-dispatch), which computes what
+they are worth to a battery. It is private to keep the costs under control: it answers
+signed requests of allowed AWS users only ([docs/aws.md](docs/aws.md#calling-the-api)).
+Anyone can run the same service locally from the Docker image of this repository.
 
 ## How it is organised
 
